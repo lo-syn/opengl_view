@@ -45,6 +45,7 @@ bool ofApp::loadShader(const std::string & fragPath) {
 
 	scenes[selectedFb]->setup(path.string(), w, h);
 	sceneLoaded[selectedFb] = true;
+	sceneDrawing[selectedFb] = false;
 	ofLogNotice("ofApp::loadShader") << "Loaded ISF shader " << path.string() << " on fb" << selectedFb;
 	return true;
 }
@@ -70,10 +71,6 @@ void ofApp::update() {
 			selectedFb = 1;
 			continue;
 		}
-		if (address == "/fb2") {
-			selectedFb = 2;
-			continue;
-		}
 
 		// 2. Load or reset shader on the selected layer
 		if (address == "/shader") {
@@ -83,6 +80,7 @@ void ofApp::update() {
 			}
 			if (message.getArgAsString(0) == "reset") {
 				sceneLoaded[selectedFb] = false;
+				sceneDrawing[selectedFb] = false;
 				ofLogNotice("ofApp::update") << "Reset shader on fb" << selectedFb;
 				continue;
 			}
@@ -106,6 +104,27 @@ void ofApp::update() {
 		} else if (address.size() > 1 && address[0] == '/') {
 			paramName = address.substr(1);
 		} else {
+			continue;
+		}
+
+		if (address == "/fb0/view" || address == "/fb1/view" || address == "/fb2/view") {
+			if (message.getNumArgs() != 1
+				|| (message.getArgType(0) != OFXOSC_TYPE_INT32 && message.getArgType(0) != OFXOSC_TYPE_FLOAT)) {
+				ofLogWarning("ofApp::update") << "Expected one numeric argument (0 or 1) for " << address;
+				continue;
+			}
+			const float view = message.getArgType(0) == OFXOSC_TYPE_INT32
+				? static_cast<float>(message.getArgAsInt32(0))
+				: message.getArgAsFloat(0);
+			if (view != 0.0f && view != 1.0f) {
+				ofLogWarning("ofApp::update") << "Expected 0 or 1 for " << address;
+				continue;
+			}
+			if (view == 1.0f && !sceneLoaded[targetFb]) {
+				ofLogWarning("ofApp::update") << "No shader loaded on fb" << targetFb;
+				continue;
+			}
+			sceneDrawing[targetFb] = view == 1.0f;
 			continue;
 		}
 
@@ -146,7 +165,7 @@ void ofApp::draw() {
 
 	// 1. Render each ISF scene to its own internal texture FIRST
 	for (size_t i = 0; i < 3; ++i) {
-		if (sceneLoaded[i]) {
+		if (sceneLoaded[i] && sceneDrawing[i]) {
 			scenes[i]->update();
 		}
 	}
@@ -157,7 +176,7 @@ void ofApp::draw() {
 	for (size_t i = 0; i < 3; ++i) {
 		layers[i]->begin();
 		ofClear(0, 0, 0, 0);
-		if (sceneLoaded[i]) {
+		if (sceneLoaded[i] && sceneDrawing[i]) {
 			ofSetColor(255);
 			scenes[i]->draw(0, 0);
 		}

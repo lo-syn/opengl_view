@@ -33,6 +33,7 @@ public:
 	ofxISFScene sceneB;
 	ofxISFScene sceneC;
 	std::array<bool, 3> sceneLoaded = { false, false, false };
+	std::array<bool, 3> sceneDrawing = { false, false, false };
 
 	struct ParamInfo {
 		std::string name;

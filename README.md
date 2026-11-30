@@ -39,6 +39,30 @@ Keep the shader files in `bin/data`; they are runtime assets, not build output.
 
 ## Shader banks over OSC
 
+### Current ISF renderer
+
+The current renderer listens on OSC port `8001`. Send `/fb0`, `/fb1`, or
+`/fb2` to select a framebuffer (fb0 by default), then send `/shader` with
+one string containing an absolute ISF shader filepath. Loading a shader
+does not render it, even when replacing a shader that was already drawing.
+Send `/fb0/view`, `/fb1/view`, or `/fb2/view` with one numeric argument:
+`1` starts continuous rendering on that layer; `0` stops rendering and hides
+it without unloading its shader. Both integer and float 0/1 values are accepted.
+The view command targets its named layer without changing the selected
+framebuffer. Loading or resetting a shader disables its view until another
+`/fbN/view 1` is received.
+
+Shader inputs can be updated before or after drawing starts, using
+`/fb0/inputName` (or fb1/fb2), or `/inputName` for the selected framebuffer.
+Send `/shader` with `reset` to unload and clear the selected layer. Other
+layers are unaffected. A rejected filepath leaves the existing layer state
+unchanged.
+
+### Legacy shader-bank workflow
+
+The following bank and menu instructions describe the earlier renderer,
+not the current ISF filepath-based OSC interface.
+
 The renderer listens on OSC port `8001`. Send `/shader_bank` with one string
 containing a bank folder name, for example `MyBank`. The renderer reads
 `bin/data/MyBank/manifest.json`; shader paths in that manifest are relative
