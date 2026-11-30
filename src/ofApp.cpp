@@ -19,7 +19,6 @@ void ofApp::setup() {
 
 	layerA.allocate(1280, 720, GL_RGBA);
 	layerB.allocate(1280, 720, GL_RGBA);
-	layerC.allocate(1280, 720, GL_RGBA);
 }
 
 //--------------------------------------------------------------
@@ -34,9 +33,9 @@ bool ofApp::loadShader(const std::string & fragPath) {
 		return false;
 	}
 
-	ofFbo * layers[] = { &layerA, &layerB, &layerC };
-	ofxISFScene * scenes[] = { &sceneA, &sceneB, &sceneC };
-	if (selectedFb < 0 || selectedFb >= 3) {
+	ofFbo * layers[] = { &layerA, &layerB };
+	ofxISFScene * scenes[] = { &sceneA, &sceneB };
+	if (selectedFb < 0 || selectedFb >= 2) {
 		return false;
 	}
 
@@ -51,8 +50,37 @@ bool ofApp::loadShader(const std::string & fragPath) {
 }
 
 //--------------------------------------------------------------
+bool ofApp::loadVideo(const std::string & fragPath) {
+	const fs::path path(fragPath);
+	if (!path.is_absolute()) {
+		ofLogError("ofApp::loadVideo") << "Expected an absolute path to a video file: " << fragPath;
+		return false;
+	}
+	if (!fs::exists(path)) {
+		ofLogError("ofApp::loadVideo") << "Video file does not exist: " << path.string();
+		return false;
+	}
+
+	ofFbo * layers[] = { &layerA, &layerB,};
+	ofxISFScene * scenes[] = { &sceneA, &sceneB};
+	if (selectedFb < 0 || selectedFb >= 2) {
+		return false;
+	}
+
+	int w = static_cast<int>(layers[selectedFb]->getWidth());
+	int h = static_cast<int>(layers[selectedFb]->getHeight());
+
+	scenes[selectedFb]->setup(path.string(), w, h);
+	sceneLoaded[selectedFb] = true;
+	sceneDrawing[selectedFb] = false;
+	ofLogNotice("ofApp::loadShader") << "Loaded ISF shader " << path.string() << " on fb" << selectedFb;
+	return true;
+}
+
+
+//--------------------------------------------------------------
 void ofApp::update() {
-	ofxISFScene * scenes[] = { &sceneA, &sceneB, &sceneC };
+	ofxISFScene * scenes[] = { &sceneA, &sceneB };
 
 	while (oscReceiver.hasWaitingMessages()) {
 		ofxOscMessage message;
@@ -73,7 +101,24 @@ void ofApp::update() {
 		}
 
 		// 2. Load or reset shader on the selected layer
-		if (address == "/shader") {
+
+		// 3. Parse target layer and ISF parameter name from the OSC address
+		int targetFb = selectedFb;
+		std::string paramName;
+
+		if (address.rfind("/fb0/", 0) == 0) {
+			targetFb = 0;
+			paramName = address.substr(5);
+		} else if (address.rfind("/fb1/", 0) == 0) {
+			targetFb = 1;
+			paramName = address.substr(5);
+		} else if (address.size() > 1 && address[0] == '/') {
+			paramName = address.substr(1);
+		} else {
+			continue;
+		}
+
+		if (address == "/fb0/shader" || address == "/fb1/shader") {
 			if (message.getNumArgs() != 1 || message.getArgType(0) != OFXOSC_TYPE_STRING) {
 				ofLogWarning("ofApp::update") << "Expected one string argument for /shader";
 				continue;
@@ -88,22 +133,18 @@ void ofApp::update() {
 			continue;
 		}
 
-		// 3. Parse target layer and ISF parameter name from the OSC address
-		int targetFb = selectedFb;
-		std::string paramName;
-
-		if (address.rfind("/fb0/", 0) == 0) {
-			targetFb = 0;
-			paramName = address.substr(5);
-		} else if (address.rfind("/fb1/", 0) == 0) {
-			targetFb = 1;
-			paramName = address.substr(5);
-		} else if (address.rfind("/fb2/", 0) == 0) {
-			targetFb = 2;
-			paramName = address.substr(5);
-		} else if (address.size() > 1 && address[0] == '/') {
-			paramName = address.substr(1);
-		} else {
+		if (address == "/fb0/video" || address == "/fb1/video") {
+			if (message.getNumArgs() != 1 || message.getArgType(0) != OFXOSC_TYPE_STRING) {
+				ofLogWarning("ofApp::update") << "Expected one string argument for /video";
+				continue;
+			}
+			if (message.getArgAsString(0) == "reset") {
+				sceneLoaded[selectedFb] = false;
+				sceneDrawing[selectedFb] = false;
+				ofLogNotice("ofApp::update") << "Reset video on fb" << selectedFb;
+				continue;
+			}
+			loadVideo(message.getArgAsString(0));
 			continue;
 		}
 
@@ -160,11 +201,11 @@ void ofApp::update() {
 
 //--------------------------------------------------------------
 void ofApp::draw() {
-	ofFbo * layers[] = { &layerA, &layerB, &layerC };
-	ofxISFScene * scenes[] = { &sceneA, &sceneB, &sceneC };
+	ofFbo * layers[] = { &layerA, &layerB };
+	ofxISFScene * scenes[] = { &sceneA, &sceneB };
 
 	// 1. Render each ISF scene to its own internal texture FIRST
-	for (size_t i = 0; i < 3; ++i) {
+	for (size_t i = 0; i < 2; ++i) {
 		if (sceneLoaded[i] && sceneDrawing[i]) {
 			scenes[i]->update();
 		}
@@ -173,7 +214,7 @@ void ofApp::draw() {
 	// 2. Draw each rendered scene into its corresponding ofFbo
 	ofPushStyle();
 	ofDisableAlphaBlending();
-	for (size_t i = 0; i < 3; ++i) {
+	for (size_t i = 0; i < 2; ++i) {
 		layers[i]->begin();
 		ofClear(0, 0, 0, 0);
 		if (sceneLoaded[i] && sceneDrawing[i]) {
@@ -183,7 +224,7 @@ void ofApp::draw() {
 		layers[i]->end();
 	}
 
-	// 3. Composite the three FBO layers to the screen
+	// 3. Composite the two FBO layers to the screen
 	ofBackground(0);
 	ofEnableAlphaBlending();
 	ofSetColor(255);
@@ -198,7 +239,6 @@ void ofApp::windowResized(int w, int h) {
 	if (w > 0 && h > 0) {
 		layerA.allocate(w, h, GL_RGBA);
 		layerB.allocate(w, h, GL_RGBA);
-		layerC.allocate(w, h, GL_RGBA);
 	}
 }
 

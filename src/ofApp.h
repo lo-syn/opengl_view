@@ -14,7 +14,6 @@ public:
 	void draw();
 	ofFbo layerA;
 	ofFbo layerB;
-	ofFbo layerC;
 
 	void keyPressed(int key);
 	void keyReleased(int key);
@@ -31,9 +30,8 @@ public:
 	ofxOscReceiver oscReceiver;
 	ofxISFScene sceneA;
 	ofxISFScene sceneB;
-	ofxISFScene sceneC;
-	std::array<bool, 3> sceneLoaded = { false, false, false };
-	std::array<bool, 3> sceneDrawing = { false, false, false };
+	std::array<bool, 2> sceneLoaded = { false, false };
+	std::array<bool, 2> sceneDrawing = { false, false };
 
 	struct ParamInfo {
 		std::string name;
@@ -49,4 +47,5 @@ public:
 	int selectedFb = 0;
 
 	bool loadShader(const std::string & fragPath);
+	bool loadVideo(const std::string & videoPath);
 };
