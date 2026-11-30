@@ -6,6 +6,16 @@
 
 namespace {
 constexpr int oscPort = 8001;
+
+void allocateLayer(ofFbo & layer, int width, int height) {
+	ofFbo::Settings settings;
+	settings.width = width;
+	settings.height = height;
+	settings.internalformat = GL_RGBA;
+	// The GLFW ISF backend expects normalized coordinates for external textures.
+	settings.textureTarget = GL_TEXTURE_2D;
+	layer.allocate(settings);
+}
 }
 namespace fs = std::filesystem;
 
@@ -17,8 +27,8 @@ void ofApp::setup() {
 
 	std::cout << "Listening for OSC messages on port " << oscPort << std::endl;
 
-	layerA.allocate(1280, 720, GL_RGBA);
-	layerB.allocate(1280, 720, GL_RGBA);
+	allocateLayer(layerA, 1280, 720);
+	allocateLayer(layerB, 1280, 720);
 }
 
 //--------------------------------------------------------------
@@ -81,10 +91,34 @@ bool ofApp::loadVideo(const std::string & videoPath, int targetFb) {
 	return true;
 }
 
+//--------------------------------------------------------------
+bool ofApp::loadEffectShader(const std::string & fragPath, int targetFb) {
+	const fs::path path(fragPath);
+	if (!path.is_absolute() || !fs::exists(path)) {
+		ofLogError("ofApp::loadEffectShader") << "Invalid effect shader path: " << fragPath;
+		return false;
+	}
+	if (targetFb < 0 || targetFb >= 2) {
+		ofLogError("ofApp::loadEffectShader") << "Invalid framebuffer: " << targetFb;
+		return false;
+	}
+
+	ofFbo * layers[] = { &layerA, &layerB };
+	ofxISFScene * effects[] = { &effectSceneA, &effectSceneB };
+
+	int w = static_cast<int>(layers[targetFb]->getWidth());
+	int h = static_cast<int>(layers[targetFb]->getHeight());
+
+	effects[targetFb]->setup(path.string(), w, h);
+	effectLoaded[targetFb] = true;
+	ofLogNotice("ofApp::loadEffectShader") << "Loaded ISF effect " << path.string() << " on fb" << targetFb;
+	return true;
+}
 
 //--------------------------------------------------------------
 void ofApp::update() {
 	ofxISFScene * scenes[] = { &sceneA, &sceneB };
+	ofxISFScene * effectScenes[] = { &effectSceneA, &effectSceneB };
 
 	while (oscReceiver.hasWaitingMessages()) {
 		ofxOscMessage message;
@@ -154,6 +188,20 @@ void ofApp::update() {
 			continue;
 		}
 
+		if (address == "/fb0/effect_shader" || address == "/fb1/effect_shader" ) {
+			if (message.getNumArgs() != 1 || message.getArgType(0) != OFXOSC_TYPE_STRING) {
+				ofLogWarning("ofApp::update") << "Expected one string argument for /effect_shader";
+				continue;
+			}
+			if (message.getArgAsString(0) == "reset") {
+				effectLoaded[targetFb] = false;
+				ofLogNotice("ofApp::update") << "Reset effect shader on fb" << targetFb;
+				continue;
+			}
+			loadEffectShader(message.getArgAsString(0), targetFb);
+			continue;
+		}
+
 		if (address == "/fb0/view" || address == "/fb1/view") {
 			if (message.getNumArgs() != 1
 				|| (message.getArgType(0) != OFXOSC_TYPE_INT32 && message.getArgType(0) != OFXOSC_TYPE_FLOAT)) {
@@ -175,11 +223,19 @@ void ofApp::update() {
 			continue;
 		}
 
-		if (paramName.empty() || targetFb < 0 || targetFb >= 2 || !sceneLoaded[targetFb]) {
+		if (paramName.empty() || targetFb < 0 || targetFb >= 2
+			|| (!sceneLoaded[targetFb] && !effectLoaded[targetFb])) {
 			continue;
 		}
 
-		auto * targetScene = scenes[targetFb];
+		auto setInput = [&](const auto & value) {
+			if (sceneLoaded[targetFb]) {
+				scenes[targetFb]->setInput(paramName, value);
+			}
+			if (effectLoaded[targetFb]) {
+				effectScenes[targetFb]->setInput(paramName, value);
+			}
+		};
 		const int numArgs = message.getNumArgs();
 
 		// 4. Pass the incoming OSC argument(s) directly to the matching ISF input
@@ -188,19 +244,19 @@ void ofApp::update() {
 			if (type == OFXOSC_TYPE_FLOAT) {
 				const float val = message.getArgAsFloat(0);
 				if (std::isfinite(val)) {
-					targetScene->setInput(paramName, val);
+					setInput(val);
 				}
 			} else if (type == OFXOSC_TYPE_INT32) {
 				const int32_t val = message.getArgAsInt32(0);
-				targetScene->setInput(paramName, static_cast<long>(val));
-				targetScene->setInput(paramName, static_cast<float>(val));
+				setInput(static_cast<long>(val));
+				setInput(static_cast<float>(val));
 			} else if (type == OFXOSC_TYPE_TRUE || type == OFXOSC_TYPE_FALSE) {
-				targetScene->setInput(paramName, message.getArgAsBool(0));
+				setInput(message.getArgAsBool(0));
 			}
 		} else if (numArgs == 2 && message.getArgType(0) == OFXOSC_TYPE_FLOAT && message.getArgType(1) == OFXOSC_TYPE_FLOAT) {
-			targetScene->setInput(paramName, ofVec2f(message.getArgAsFloat(0), message.getArgAsFloat(1)));
+			setInput(ofVec2f(message.getArgAsFloat(0), message.getArgAsFloat(1)));
 		} else if (numArgs == 4 && message.getArgType(0) == OFXOSC_TYPE_FLOAT) {
-			targetScene->setInput(paramName, ofFloatColor(message.getArgAsFloat(0), message.getArgAsFloat(1), message.getArgAsFloat(2), message.getArgAsFloat(3)));
+			setInput(ofFloatColor(message.getArgAsFloat(0), message.getArgAsFloat(1), message.getArgAsFloat(2), message.getArgAsFloat(3)));
 		}
 	}
 
@@ -244,12 +300,28 @@ void ofApp::draw() {
 		layers[i]->end();
 	}
 
-	// 3. Composite the two FBO layers to the screen
+	// 3. Route each drawing FBO through its effect shader's inputImage
+	ofxISFScene * effects[] = { &effectSceneA, &effectSceneB };
+	std::array<bool, 2> useEffect = { false, false };
+	for (size_t i = 0; i < 2; ++i) {
+		if (effectLoaded[i] && sceneDrawing[i]) {
+			// Re-bind every frame: the FBO texture changes when the window is resized.
+			effects[i]->setInput("inputImage", layers[i]->getTexture());
+			effects[i]->update();
+			useEffect[i] = true;
+		}
+	}
+
+	// 4. Composite the two layers to the screen
 	ofBackground(0);
 	ofEnableAlphaBlending();
 	ofSetColor(255);
-	for (auto * layer : layers) {
-		layer->draw(0, 0);
+	for (size_t i = 0; i < 2; ++i) {
+		if (useEffect[i]) {
+			effects[i]->getTexture().draw(0, 0, layers[i]->getWidth(), layers[i]->getHeight());
+		} else {
+			layers[i]->draw(0, 0);
+		}
 	}
 	ofPopStyle();
 }
@@ -257,8 +329,8 @@ void ofApp::draw() {
 //--------------------------------------------------------------
 void ofApp::windowResized(int w, int h) {
 	if (w > 0 && h > 0) {
-		layerA.allocate(w, h, GL_RGBA);
-		layerB.allocate(w, h, GL_RGBA);
+		allocateLayer(layerA, w, h);
+		allocateLayer(layerB, w, h);
 	}
 }
 

@@ -58,6 +58,18 @@ Send `/shader` with `reset` to unload and clear the selected layer. Other
 layers are unaffected. A rejected filepath leaves the existing layer state
 unchanged.
 
+### Per-layer ISF effects
+
+Send `/fb0/effect_shader` or `/fb1/effect_shader` with an absolute ISF
+filepath to process that layer's shader or video through the effect's
+`inputImage` image input. Send `reset` to the same address to bypass the effect.
+The effect runs only while that layer's view is enabled. Input parameter
+messages are forwarded to both the source shader and its loaded effect.
+
+Layer FBOs explicitly use `GL_TEXTURE_2D`, including after resizing. The GLFW
+ISF backend normalizes external texture coordinates, which incorrectly
+restricts rectangle-texture inputs to a small corner of the source image.
+
 ### Legacy shader-bank workflow
 
 The following bank and menu instructions describe the earlier renderer,
