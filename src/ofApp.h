@@ -32,6 +32,7 @@ public:
 	ofxISFScene sceneB;
 	std::array<bool, 2> sceneLoaded = { false, false };
 	std::array<bool, 2> sceneDrawing = { false, false };
+	std::array<ofVideoPlayer, 2> videoPlayers;
 
 	struct ParamInfo {
 		std::string name;
@@ -46,6 +47,6 @@ public:
 	float shaderX3 = 0.1f;
 	int selectedFb = 0;
 
-	bool loadShader(const std::string & fragPath);
-	bool loadVideo(const std::string & videoPath);
+	bool loadShader(const std::string & fragPath, int targetFb);
+	bool loadVideo(const std::string & videoPath, int targetFb);
 };

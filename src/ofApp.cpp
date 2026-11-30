@@ -22,7 +22,7 @@ void ofApp::setup() {
 }
 
 //--------------------------------------------------------------
-bool ofApp::loadShader(const std::string & fragPath) {
+bool ofApp::loadShader(const std::string & fragPath, int targetFb) {
 	const fs::path path(fragPath);
 	if (!path.is_absolute()) {
 		ofLogError("ofApp::loadShader") << "Expected an absolute path to a shader .frag/.fs file: " << fragPath;
@@ -35,45 +35,49 @@ bool ofApp::loadShader(const std::string & fragPath) {
 
 	ofFbo * layers[] = { &layerA, &layerB };
 	ofxISFScene * scenes[] = { &sceneA, &sceneB };
-	if (selectedFb < 0 || selectedFb >= 2) {
+	if (targetFb < 0 || targetFb >= 2) {
+		ofLogError("ofApp::loadShader") << "Invalid framebuffer: " << targetFb;
 		return false;
 	}
 
-	int w = static_cast<int>(layers[selectedFb]->getWidth());
-	int h = static_cast<int>(layers[selectedFb]->getHeight());
+	int w = static_cast<int>(layers[targetFb]->getWidth());
+	int h = static_cast<int>(layers[targetFb]->getHeight());
 
-	scenes[selectedFb]->setup(path.string(), w, h);
-	sceneLoaded[selectedFb] = true;
-	sceneDrawing[selectedFb] = false;
-	ofLogNotice("ofApp::loadShader") << "Loaded ISF shader " << path.string() << " on fb" << selectedFb;
+	scenes[targetFb]->setup(path.string(), w, h);
+	videoPlayers[targetFb].close();
+	sceneLoaded[targetFb] = true;
+	sceneDrawing[targetFb] = false;
+	ofLogNotice("ofApp::loadShader") << "Loaded ISF shader " << path.string() << " on fb" << targetFb;
 	return true;
 }
 
 //--------------------------------------------------------------
-bool ofApp::loadVideo(const std::string & fragPath) {
-	const fs::path path(fragPath);
-	if (!path.is_absolute()) {
-		ofLogError("ofApp::loadVideo") << "Expected an absolute path to a video file: " << fragPath;
+bool ofApp::loadVideo(const std::string & videoPath, int targetFb) {
+	const fs::path path(videoPath);
+	if (!path.is_absolute() || !fs::exists(path)) {
+		ofLogError("ofApp::loadVideo") << "Invalid video path: " << videoPath;
 		return false;
 	}
-	if (!fs::exists(path)) {
-		ofLogError("ofApp::loadVideo") << "Video file does not exist: " << path.string();
-		return false;
-	}
-
-	ofFbo * layers[] = { &layerA, &layerB,};
-	ofxISFScene * scenes[] = { &sceneA, &sceneB};
-	if (selectedFb < 0 || selectedFb >= 2) {
+	if (targetFb < 0 || targetFb >= 2) {
+		ofLogError("ofApp::loadVideo") << "Invalid framebuffer: " << targetFb;
 		return false;
 	}
 
-	int w = static_cast<int>(layers[selectedFb]->getWidth());
-	int h = static_cast<int>(layers[selectedFb]->getHeight());
+	auto & video = videoPlayers[targetFb];
 
-	scenes[selectedFb]->setup(path.string(), w, h);
-	sceneLoaded[selectedFb] = true;
-	sceneDrawing[selectedFb] = false;
-	ofLogNotice("ofApp::loadShader") << "Loaded ISF shader " << path.string() << " on fb" << selectedFb;
+	// Replacing a video unloads the previous one, even if loading fails.
+	video.close();
+	sceneLoaded[targetFb] = false;
+	sceneDrawing[targetFb] = false;
+
+	if (!video.load(path.string())) {
+		ofLogError("ofApp::loadVideo") << "Could not load video: " << videoPath;
+		return false;
+	}
+
+	video.setLoopState(OF_LOOP_NORMAL);
+	video.play();
+	ofLogNotice("ofApp::loadVideo") << "Loaded video " << path.string() << " on fb" << targetFb;
 	return true;
 }
 
@@ -100,8 +104,6 @@ void ofApp::update() {
 			continue;
 		}
 
-		// 2. Load or reset shader on the selected layer
-
 		// 3. Parse target layer and ISF parameter name from the OSC address
 		int targetFb = selectedFb;
 		std::string paramName;
@@ -124,12 +126,14 @@ void ofApp::update() {
 				continue;
 			}
 			if (message.getArgAsString(0) == "reset") {
-				sceneLoaded[selectedFb] = false;
-				sceneDrawing[selectedFb] = false;
-				ofLogNotice("ofApp::update") << "Reset shader on fb" << selectedFb;
+				if (sceneLoaded[targetFb]) {
+					sceneLoaded[targetFb] = false;
+					sceneDrawing[targetFb] = false;
+				}
+				ofLogNotice("ofApp::update") << "Reset shader on fb" << targetFb;
 				continue;
 			}
-			loadShader(message.getArgAsString(0));
+			loadShader(message.getArgAsString(0), targetFb);
 			continue;
 		}
 
@@ -139,16 +143,18 @@ void ofApp::update() {
 				continue;
 			}
 			if (message.getArgAsString(0) == "reset") {
-				sceneLoaded[selectedFb] = false;
-				sceneDrawing[selectedFb] = false;
-				ofLogNotice("ofApp::update") << "Reset video on fb" << selectedFb;
+				if (videoPlayers[targetFb].isLoaded()) {
+					videoPlayers[targetFb].close();
+					sceneDrawing[targetFb] = false;
+				}
+				ofLogNotice("ofApp::update") << "Reset video on fb" << targetFb;
 				continue;
 			}
-			loadVideo(message.getArgAsString(0));
+			loadVideo(message.getArgAsString(0), targetFb);
 			continue;
 		}
 
-		if (address == "/fb0/view" || address == "/fb1/view" || address == "/fb2/view") {
+		if (address == "/fb0/view" || address == "/fb1/view") {
 			if (message.getNumArgs() != 1
 				|| (message.getArgType(0) != OFXOSC_TYPE_INT32 && message.getArgType(0) != OFXOSC_TYPE_FLOAT)) {
 				ofLogWarning("ofApp::update") << "Expected one numeric argument (0 or 1) for " << address;
@@ -161,15 +167,15 @@ void ofApp::update() {
 				ofLogWarning("ofApp::update") << "Expected 0 or 1 for " << address;
 				continue;
 			}
-			if (view == 1.0f && !sceneLoaded[targetFb]) {
-				ofLogWarning("ofApp::update") << "No shader loaded on fb" << targetFb;
+			if (view == 1.0f && !sceneLoaded[targetFb] && !videoPlayers[targetFb].isLoaded()) {
+				ofLogWarning("ofApp::update") << "No shader or video loaded on fb" << targetFb;
 				continue;
 			}
 			sceneDrawing[targetFb] = view == 1.0f;
 			continue;
 		}
 
-		if (paramName.empty() || targetFb < 0 || targetFb >= 3 || !sceneLoaded[targetFb]) {
+		if (paramName.empty() || targetFb < 0 || targetFb >= 2 || !sceneLoaded[targetFb]) {
 			continue;
 		}
 
@@ -197,6 +203,12 @@ void ofApp::update() {
 			targetScene->setInput(paramName, ofFloatColor(message.getArgAsFloat(0), message.getArgAsFloat(1), message.getArgAsFloat(2), message.getArgAsFloat(3)));
 		}
 	}
+
+	for (auto & video : videoPlayers) {
+		if (video.isLoaded()) {
+			video.update();
+		}
+	}
 }
 
 //--------------------------------------------------------------
@@ -217,9 +229,17 @@ void ofApp::draw() {
 	for (size_t i = 0; i < 2; ++i) {
 		layers[i]->begin();
 		ofClear(0, 0, 0, 0);
-		if (sceneLoaded[i] && sceneDrawing[i]) {
+		if (sceneDrawing[i]) {
 			ofSetColor(255);
-			scenes[i]->draw(0, 0);
+			if (videoPlayers[i].isLoaded()) {
+				// Populate native texture planes before ofVideoPlayer::draw checks initialization.
+				const auto & planes = videoPlayers[i].getTexturePlanes();
+				if (!planes.empty() && planes[0].isAllocated()) {
+					videoPlayers[i].draw(0, 0, layers[i]->getWidth(), layers[i]->getHeight());
+				}
+			} else if (sceneLoaded[i]) {
+				scenes[i]->draw(0, 0);
+			}
 		}
 		layers[i]->end();
 	}
