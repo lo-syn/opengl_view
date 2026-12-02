@@ -12,7 +12,7 @@
       "TYPE": "float",
       "DEFAULT": 0.02,
       "MIN": 0.0,
-      "MAX": 0.2
+      "MAX": 1
     },
     {
       "NAME": "frequency",
@@ -35,8 +35,8 @@ void main() {
   vec2 uv = isf_FragNormCoord;
 
   vec2 offset;
-  offset.x = sin(uv.y * frequency + TIME * speed) * amount;
-  offset.y = cos(uv.x * frequency + TIME * speed) * amount;
+  offset.x = sin(uv.y * frequency + TIME * speed) * (amount/10.0);
+  offset.y = cos(uv.x * frequency + TIME * speed) * (amount/10.0);
 
   vec2 distortedUV = clamp(uv + offset, 0.0, 1.0);
   gl_FragColor = IMG_NORM_PIXEL(inputImage, distortedUV);
