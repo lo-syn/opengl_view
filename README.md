@@ -72,6 +72,27 @@ Layer FBOs explicitly use `GL_TEXTURE_2D`, including after resizing. The GLFW
 ISF backend normalizes external texture coordinates, which incorrectly
 restricts rectangle-texture inputs to a small corner of the source image.
 
+### Two-input ISF mixer
+
+Send `/mix/load` with one string containing an absolute ISF shader filepath.
+The shader must declare exactly two `image` inputs. The first image input in
+the ISF `INPUTS` declaration receives fb0; the second receives fb1, regardless
+of their names or any non-image inputs between them. Each input receives its
+layer's per-layer effect output when active, or its raw FBO otherwise.
+
+The mixer starts immediately, enables both framebuffer views by default, and
+replaces normal layer compositing on the screen. Source visibility can still
+be changed afterward with `/fb0/view` and `/fb1/view`; a hidden layer supplies
+a transparent image. Rejected mixer loads leave visibility unchanged.
+Textures are rebound every frame,
+including after resizing, and the mix output is scaled to the layer size.
+Send mixer parameters to `/mix/inputName`, for example `/mix/amount 0.5`.
+These messages do not change the selected framebuffer.
+
+Send `/mix/load` with the string `reset` to bypass the mixer and restore normal
+layer compositing. Invalid paths or shaders without exactly two image inputs
+are logged and leave the existing mixer unchanged.
+
 ### Legacy shader-bank workflow
 
 The following bank and menu instructions describe the earlier renderer,

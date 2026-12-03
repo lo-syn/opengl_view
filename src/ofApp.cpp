@@ -116,6 +116,39 @@ bool ofApp::loadEffectShader(const std::string & fragPath, int targetFb) {
 }
 
 //--------------------------------------------------------------
+bool ofApp::loadMixShader(const std::string & fragPath) {
+	const fs::path path(fragPath);
+	std::error_code error;
+	if (!path.is_absolute() || !fs::is_regular_file(path, error)) {
+		ofLogError("ofApp::loadMixShader") << "Invalid mixer shader path: " << fragPath
+			<< (error ? " (" + error.message() + ")" : "");
+		return false;
+	}
+
+	try {
+		VVISF::ISFDoc document(path.string());
+		const auto & images = document.imageInputs();
+		if (images.size() != 2) {
+			ofLogError("ofApp::loadMixShader") << "Expected exactly two image inputs in " << fragPath;
+			return false;
+		}
+		std::array<std::string, 2> inputNames = { images[0]->name(), images[1]->name() };
+		auto candidate = std::make_unique<ofxISFScene>();
+		candidate->setup(path.string(), layerA.getWidth(), layerA.getHeight());
+		mixScene = std::move(candidate);
+		mixImageInputs = std::move(inputNames);
+	} catch (const VVISF::ISFErr & error) {
+		ofLogError("ofApp::loadMixShader") << "Could not load " << fragPath << ": "
+			<< error.general << " - " << error.specific;
+		return false;
+	}
+	sceneDrawing.fill(true);
+	ofLogNotice("ofApp::loadMixShader") << "Loaded ISF mixer " << fragPath
+		<< " (fb0 -> " << mixImageInputs[0] << ", fb1 -> " << mixImageInputs[1] << ")";
+	return true;
+}
+
+//--------------------------------------------------------------
 void ofApp::update() {
 	ofxISFScene * scenes[] = { &sceneA, &sceneB };
 	ofxISFScene * effectScenes[] = { &effectSceneA, &effectSceneB };
@@ -127,6 +160,20 @@ void ofApp::update() {
 		}
 
 		const auto address = message.getAddress();
+
+		if (address == "/mix/load") {
+			if (message.getNumArgs() != 1 || message.getArgType(0) != OFXOSC_TYPE_STRING) {
+				ofLogWarning("ofApp::update") << "Expected one string argument for /mix/load";
+				continue;
+			}
+			if (message.getArgAsString(0) == "reset") {
+				mixScene.reset();
+				ofLogNotice("ofApp::update") << "Reset mixer shader";
+			} else {
+				loadMixShader(message.getArgAsString(0));
+			}
+			continue;
+		}
 
 		// 1. Select active framebuffer layer
 		if (address == "/fb0") {
@@ -141,8 +188,11 @@ void ofApp::update() {
 		// Parse target layer and ISF parameter name from the OSC address
 		int targetFb = selectedFb;
 		std::string paramName;
+		const bool mixInput = address.rfind("/mix/", 0) == 0;
 
-		if (address.rfind("/fb0/", 0) == 0) {
+		if (mixInput) {
+			paramName = address.substr(5);
+		} else if (address.rfind("/fb0/", 0) == 0) {
 			targetFb = 0;
 			paramName = address.substr(5);
 		} else if (address.rfind("/fb1/", 0) == 0) {
@@ -223,7 +273,7 @@ void ofApp::update() {
 			continue;
 		}
 
-		const bool effectInput = paramName == "fx" || paramName.rfind("fx/", 0) == 0;
+		const bool effectInput = !mixInput && (paramName == "fx" || paramName.rfind("fx/", 0) == 0);
 		if (effectInput) {
 			paramName = paramName == "fx" ? "" : paramName.substr(3);
 		}
@@ -231,12 +281,17 @@ void ofApp::update() {
 			ofLogWarning("ofApp::update") << "Expected an input name in OSC address " << address;
 			continue;
 		}
-		if (effectInput ? !effectLoaded[targetFb] : !sceneLoaded[targetFb]) {
+		if (mixInput && !mixScene) {
+			ofLogWarning("ofApp::update") << "No mixer shader loaded for " << address;
+			continue;
+		}
+		if (!mixInput && (effectInput ? !effectLoaded[targetFb] : !sceneLoaded[targetFb])) {
 			ofLogWarning("ofApp::update") << "No " << (effectInput ? "effect" : "source")
 				<< " shader loaded on fb" << targetFb << " for " << address;
 			continue;
 		}
-		ofxISFScene * targetScene = effectInput ? effectScenes[targetFb] : scenes[targetFb];
+		ofxISFScene * targetScene = mixInput ? mixScene.get()
+			: (effectInput ? effectScenes[targetFb] : scenes[targetFb]);
 		auto setInput = [&](const auto & value) {
 			targetScene->setInput(paramName, value);
 		};
@@ -320,11 +375,22 @@ void ofApp::draw() {
 	ofBackground(0);
 	ofEnableAlphaBlending();
 	ofSetColor(255);
-	for (size_t i = 0; i < 2; ++i) {
-		if (useEffect[i]) {
-			effects[i]->getTexture().draw(0, 0, layers[i]->getWidth(), layers[i]->getHeight());
-		} else {
-			layers[i]->draw(0, 0);
+	if (mixScene) {
+		for (size_t i = 0; i < 2; ++i) {
+			mixScene->setInput(mixImageInputs[i],
+				useEffect[i] ? effects[i]->getTexture() : layers[i]->getTexture());
+		}
+		ofDisableAlphaBlending();
+		mixScene->update();
+		ofEnableAlphaBlending();
+		mixScene->getTexture().draw(0, 0, layerA.getWidth(), layerA.getHeight());
+	} else {
+		for (size_t i = 0; i < 2; ++i) {
+			if (useEffect[i]) {
+				effects[i]->getTexture().draw(0, 0, layers[i]->getWidth(), layers[i]->getHeight());
+			} else {
+				layers[i]->draw(0, 0);
+			}
 		}
 	}
 	ofPopStyle();

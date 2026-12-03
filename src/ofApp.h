@@ -3,6 +3,7 @@
 #include "ofMain.h"
 #include "ofxOsc.h"
 #include <array>
+#include <memory>
 #include <string>
 #include "ofxISFScene.h"
 
@@ -36,6 +37,8 @@ public:
 	ofxISFScene effectSceneA;
 	ofxISFScene effectSceneB;
 	std::array<bool, 2> effectLoaded = { false, false };
+	std::unique_ptr<ofxISFScene> mixScene;
+	std::array<std::string, 2> mixImageInputs;
 
 	struct ParamInfo {
 		std::string name;
@@ -53,4 +56,5 @@ public:
 	bool loadShader(const std::string & fragPath, int targetFb);
 	bool loadVideo(const std::string & videoPath, int targetFb);
 	bool loadEffectShader(const std::string & fragPath, int targetFb);
+	bool loadMixShader(const std::string & fragPath);
 };
