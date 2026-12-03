@@ -13,6 +13,10 @@ parameter updates over OSC.
 Do not copy the openFrameworks SDK into this repository. Install it separately
 and point `OF_ROOT` at its root directory.
 
+On Windows, the VS Code build tasks use MSYS2 UCRT64. Install the
+openFrameworks MSYS2 dependencies in that environment, including GLFW, and
+build the openFrameworks core with the same toolchain.
+
 ## Build and run
 
 From this project directory, set `OF_ROOT` to your openFrameworks installation:
@@ -35,6 +39,65 @@ Keep the shader files in `bin/data`; they are runtime assets, not build output.
 
 ## Shader banks over OSC
 
+### Current ISF renderer
+
+The current renderer listens on OSC port `8001`. Send `/fb0` or `/fb1` to
+select a framebuffer (fb0 by default), then send `/fb0/shader` or
+`/fb1/shader` with one string containing an absolute ISF shader filepath. Loading a shader
+does not render it, even when replacing a shader that was already drawing.
+Send `/fb0/view` or `/fb1/view` with one numeric argument:
+`1` starts continuous rendering on that layer; `0` stops rendering and hides
+it without unloading its shader. Both integer and float 0/1 values are accepted.
+The view command targets its named layer without changing the selected
+framebuffer. Loading or resetting a shader disables its view until another
+`/fbN/view 1` is received.
+
+Shader inputs can be updated before or after drawing starts, using
+`/fb0/inputName` (or `/fb1/inputName`), or `/inputName` for the selected framebuffer.
+Send `reset` to `/fb0/shader` or `/fb1/shader` to unload the named layer. Other
+layers are unaffected. A rejected filepath leaves the existing layer state
+unchanged.
+
+### Per-layer ISF effects
+
+Send `/fb0/effect_shader` or `/fb1/effect_shader` with an absolute ISF
+filepath to process that layer's shader or video through the effect's
+`inputImage` image input. Send `reset` to the same address to bypass the effect.
+The effect runs only while that layer's view is enabled. Send effect inputs
+to `/fb0/fx/inputName` or `/fb1/fx/inputName`, or `/fx/inputName` for the
+selected framebuffer. Source and effect inputs are routed separately, even
+when they have the same name.
+
+Layer FBOs explicitly use `GL_TEXTURE_2D`, including after resizing. The GLFW
+ISF backend normalizes external texture coordinates, which incorrectly
+restricts rectangle-texture inputs to a small corner of the source image.
+
+### Two-input ISF mixer
+
+Send `/mix/load` with one string containing an absolute ISF shader filepath.
+The shader must declare exactly two `image` inputs. The first image input in
+the ISF `INPUTS` declaration receives fb0; the second receives fb1, regardless
+of their names or any non-image inputs between them. Each input receives its
+layer's per-layer effect output when active, or its raw FBO otherwise.
+
+The mixer starts immediately, enables both framebuffer views by default, and
+replaces normal layer compositing on the screen. Source visibility can still
+be changed afterward with `/fb0/view` and `/fb1/view`; a hidden layer supplies
+a transparent image. Rejected mixer loads leave visibility unchanged.
+Textures are rebound every frame,
+including after resizing, and the mix output is scaled to the layer size.
+Send mixer parameters to `/mix/inputName`, for example `/mix/amount 0.5`.
+These messages do not change the selected framebuffer.
+
+Send `/mix/load` with the string `reset` to bypass the mixer and restore normal
+layer compositing. Invalid paths or shaders without exactly two image inputs
+are logged and leave the existing mixer unchanged.
+
+### Legacy shader-bank workflow
+
+The following bank and menu instructions describe the earlier renderer,
+not the current ISF filepath-based OSC interface.
+
 The renderer listens on OSC port `8001`. Send `/shader_bank` with one string
 containing a bank folder name, for example `MyBank`. The renderer reads
 `bin/data/MyBank/manifest.json`; shader paths in that manifest are relative
@@ -52,10 +115,14 @@ to the bank folder:
 }
 ```
 
-`defines` is optional. Send `/shader` with the string `waves` to compile and
-select that program. Program names are case-sensitive. Send `/shader` with
-`reset` to clear the display. The selected shader remains visible when changing
-banks, or if a bank or shader fails to load; errors are logged by the renderer.
+`defines` is optional. Send `/fb0`, `/fb1`, or `/fb2` to select a framebuffer
+(the default is `/fb0`), then send `/shader` with the string `waves` to compile
+and select that program for that framebuffer. Program names are case-sensitive.
+Send `/shader` with `reset` to clear the selected framebuffer. Layers are
+composited in order from fb0 to fb2, so opaque later layers cover earlier ones.
+The `/u_x0`–`/u_x3` values are shared by all layers. The selected shader remains
+visible when changing banks, or if a bank or shader fails to load; errors are
+logged by the renderer.
 Re-select a program to load changed shader files, or re-send `/shader_bank`
 to reload a changed manifest.
 
