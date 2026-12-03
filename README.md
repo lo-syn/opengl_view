@@ -41,11 +41,11 @@ Keep the shader files in `bin/data`; they are runtime assets, not build output.
 
 ### Current ISF renderer
 
-The current renderer listens on OSC port `8001`. Send `/fb0`, `/fb1`, or
-`/fb2` to select a framebuffer (fb0 by default), then send `/shader` with
-one string containing an absolute ISF shader filepath. Loading a shader
+The current renderer listens on OSC port `8001`. Send `/fb0` or `/fb1` to
+select a framebuffer (fb0 by default), then send `/fb0/shader` or
+`/fb1/shader` with one string containing an absolute ISF shader filepath. Loading a shader
 does not render it, even when replacing a shader that was already drawing.
-Send `/fb0/view`, `/fb1/view`, or `/fb2/view` with one numeric argument:
+Send `/fb0/view` or `/fb1/view` with one numeric argument:
 `1` starts continuous rendering on that layer; `0` stops rendering and hides
 it without unloading its shader. Both integer and float 0/1 values are accepted.
 The view command targets its named layer without changing the selected
@@ -53,8 +53,8 @@ framebuffer. Loading or resetting a shader disables its view until another
 `/fbN/view 1` is received.
 
 Shader inputs can be updated before or after drawing starts, using
-`/fb0/inputName` (or fb1/fb2), or `/inputName` for the selected framebuffer.
-Send `/shader` with `reset` to unload and clear the selected layer. Other
+`/fb0/inputName` (or `/fb1/inputName`), or `/inputName` for the selected framebuffer.
+Send `reset` to `/fb0/shader` or `/fb1/shader` to unload the named layer. Other
 layers are unaffected. A rejected filepath leaves the existing layer state
 unchanged.
 
@@ -63,8 +63,10 @@ unchanged.
 Send `/fb0/effect_shader` or `/fb1/effect_shader` with an absolute ISF
 filepath to process that layer's shader or video through the effect's
 `inputImage` image input. Send `reset` to the same address to bypass the effect.
-The effect runs only while that layer's view is enabled. Input parameter
-messages are forwarded to both the source shader and its loaded effect.
+The effect runs only while that layer's view is enabled. Send effect inputs
+to `/fb0/fx/inputName` or `/fb1/fx/inputName`, or `/fx/inputName` for the
+selected framebuffer. Source and effect inputs are routed separately, even
+when they have the same name.
 
 Layer FBOs explicitly use `GL_TEXTURE_2D`, including after resizing. The GLFW
 ISF backend normalizes external texture coordinates, which incorrectly

@@ -138,7 +138,7 @@ void ofApp::update() {
 			continue;
 		}
 
-		// 3. Parse target layer and ISF parameter name from the OSC address
+		// Parse target layer and ISF parameter name from the OSC address
 		int targetFb = selectedFb;
 		std::string paramName;
 
@@ -223,18 +223,22 @@ void ofApp::update() {
 			continue;
 		}
 
-		if (paramName.empty() || targetFb < 0 || targetFb >= 2
-			|| (!sceneLoaded[targetFb] && !effectLoaded[targetFb])) {
+		const bool effectInput = paramName == "fx" || paramName.rfind("fx/", 0) == 0;
+		if (effectInput) {
+			paramName = paramName == "fx" ? "" : paramName.substr(3);
+		}
+		if (paramName.empty()) {
+			ofLogWarning("ofApp::update") << "Expected an input name in OSC address " << address;
 			continue;
 		}
-
+		if (effectInput ? !effectLoaded[targetFb] : !sceneLoaded[targetFb]) {
+			ofLogWarning("ofApp::update") << "No " << (effectInput ? "effect" : "source")
+				<< " shader loaded on fb" << targetFb << " for " << address;
+			continue;
+		}
+		ofxISFScene * targetScene = effectInput ? effectScenes[targetFb] : scenes[targetFb];
 		auto setInput = [&](const auto & value) {
-			if (sceneLoaded[targetFb]) {
-				scenes[targetFb]->setInput(paramName, value);
-			}
-			if (effectLoaded[targetFb]) {
-				effectScenes[targetFb]->setInput(paramName, value);
-			}
+			targetScene->setInput(paramName, value);
 		};
 		const int numArgs = message.getNumArgs();
 
