@@ -142,7 +142,6 @@ bool ofApp::loadMixShader(const std::string & fragPath) {
 			<< error.general << " - " << error.specific;
 		return false;
 	}
-	sceneDrawing.fill(true);
 	ofLogNotice("ofApp::loadMixShader") << "Loaded ISF mixer " << fragPath
 		<< " (fb0 -> " << mixImageInputs[0] << ", fb1 -> " << mixImageInputs[1] << ")";
 	return true;

@@ -80,10 +80,11 @@ the ISF `INPUTS` declaration receives fb0; the second receives fb1, regardless
 of their names or any non-image inputs between them. Each input receives its
 layer's per-layer effect output when active, or its raw FBO otherwise.
 
-The mixer starts immediately, enables both framebuffer views by default, and
-replaces normal layer compositing on the screen. Source visibility can still
-be changed afterward with `/fb0/view` and `/fb1/view`; a hidden layer supplies
-a transparent image. Rejected mixer loads leave visibility unchanged.
+The mixer starts immediately and replaces normal layer compositing on the
+screen without changing either framebuffer's current view state, including
+when replacing an existing mixer. Source visibility can still be changed
+with `/fb0/view` and `/fb1/view`; a hidden layer supplies a transparent image.
+Rejected mixer loads also leave visibility unchanged.
 Textures are rebound every frame,
 including after resizing, and the mix output is scaled to the layer size.
 Send mixer parameters to `/mix/inputName`, for example `/mix/amount 0.5`.
